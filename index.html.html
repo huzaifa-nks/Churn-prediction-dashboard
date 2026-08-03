@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Churn signal — telecom customer dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#F7F7F4;
+    --surface:#FFFFFF;
+    --border:#E3E1DA;
+    --ink:#1B2430;
+    --ink-soft:#5B6472;
+    --ink-mute:#8B93A1;
+    --teal:#0F8B8D;
+    --teal-dim:#E4F2F1;
+    --danger:#D64545;
+    --danger-dim:#FBE9E7;
+    --amber:#E8A33D;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Inter',sans-serif; line-height:1.5;
+    padding:32px 40px 64px;
+  }
+  .wrap{max-width:1180px; margin:0 auto;}
+  header{display:flex; align-items:flex-end; justify-content:space-between; gap:24px; flex-wrap:wrap; margin-bottom:28px; border-bottom:1px solid var(--border); padding-bottom:22px;}
+  .brand{display:flex; align-items:center; gap:14px;}
+  .bars{display:flex; align-items:flex-end; gap:3px; height:28px;}
+  .bars span{width:5px; background:var(--teal); border-radius:2px;}
+  .bars span:nth-child(1){height:30%;}
+  .bars span:nth-child(2){height:55%;}
+  .bars span:nth-child(3){height:75%;}
+  .bars span:nth-child(4){height:100%; background:var(--danger);}
+  h1{font-family:'Space Grotesk',sans-serif; font-size:24px; font-weight:600; margin:0;}
+  header p{margin:2px 0 0; color:var(--ink-soft); font-size:14px;}
+
+  .upload{
+    display:flex; align-items:center; gap:10px;
+    background:var(--surface); border:1px dashed var(--border);
+    border-radius:var(--radius); padding:10px 16px; font-size:13px; color:var(--ink-soft);
+  }
+  .upload.dragover{border-color:var(--teal); background:var(--teal-dim); color:var(--ink);}
+  .upload input[type=file]{display:none;}
+  .upload label{
+    background:var(--ink); color:#fff; padding:7px 14px; border-radius:7px;
+    font-size:13px; font-weight:500; cursor:pointer; white-space:nowrap;
+  }
+  .upload label:hover{background:#323d4d;}
+  #fileName{font-family:'IBM Plex Mono',monospace; font-size:12px;}
+
+  .livesrc{
+    display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px;
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+    padding:14px 18px; margin-bottom:20px;
+  }
+  .livestatus{font-size:12px; color:var(--ink-mute); font-family:'IBM Plex Mono',monospace; white-space:nowrap;}
+  .livestatus.ok{color:var(--teal);}
+  .livestatus.err{color:var(--danger);}
+  #sheetUrl{
+    width:100%; padding:7px 10px; border-radius:7px; border:1px solid var(--border);
+    font-size:13px; font-family:inherit; color:var(--ink);
+  }
+
+  #empty{
+    text-align:center; padding:90px 20px; color:var(--ink-mute);
+    border:1px solid var(--border); border-radius:var(--radius); background:var(--surface);
+  }
+  #empty h2{font-family:'Space Grotesk',sans-serif; font-weight:500; font-size:18px; color:var(--ink); margin-bottom:6px;}
+  #dashboard{display:none;}
+
+  .filters{
+    display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end;
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px 18px; margin-bottom:22px;
+  }
+  .filter{display:flex; flex-direction:column; gap:5px; min-width:140px;}
+  .filter label{font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-mute); font-weight:600;}
+  .filter select{
+    padding:7px 10px; border-radius:7px; border:1px solid var(--border); background:#fff;
+    font-size:13px; color:var(--ink); font-family:inherit;
+  }
+  .filter.wide{min-width:220px;}
+  .filter input[type=range]{width:100%;}
+  .filter .rangeval{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--teal); font-weight:600;}
+  .reset-btn{
+    margin-left:auto; background:none; border:1px solid var(--border); color:var(--ink-soft);
+    padding:8px 14px; border-radius:7px; font-size:13px; cursor:pointer; height:fit-content;
+  }
+  .reset-btn:hover{border-color:var(--ink-mute); color:var(--ink);}
+
+  .kpi-row{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin-bottom:24px;}
+  .kpi{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px 18px;}
+  .kpi .label{font-size:12px; color:var(--ink-soft); margin-bottom:8px;}
+  .kpi .value{font-family:'IBM Plex Mono',monospace; font-size:26px; font-weight:600; color:var(--ink);}
+  .kpi .value.danger{color:var(--danger);}
+  .kpi .sub{font-size:11px; color:var(--ink-mute); margin-top:4px;}
+
+  .chart-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  .chart-card{
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px 18px 10px;
+  }
+  .chart-card.full{grid-column:1 / -1;}
+  .chart-card h3{font-size:13px; font-weight:600; margin:0 0 12px; color:var(--ink);}
+  .chart-card .note{font-size:11px; color:var(--ink-mute); margin:8px 0 0;}
+  .canvas-wrap{position:relative; width:100%; height:220px;}
+  .canvas-wrap.tall{height:260px;}
+
+  @media (max-width:900px){
+    .kpi-row{grid-template-columns:repeat(2,1fr);}
+    .chart-grid{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="bars"><span></span><span></span><span></span><span></span></div>
+      <div>
+        <h1>Churn signal</h1>
+        <p>Telecom customer churn dashboard — upload your CSV to explore</p>
+      </div>
+    </div>
+    <div class="upload" id="dropZone">
+      <label for="csvInput">Upload CSV</label>
+      <input type="file" id="csvInput" accept=".csv">
+      <span id="fileName">No file loaded</span>
+    </div>
+  </header>
+
+  <div class="livesrc">
+    <div class="filter wide" style="min-width:320px; flex:1;">
+      <label for="sheetUrl">Live source — Google Sheet / CSV URL</label>
+      <input type="text" id="sheetUrl" placeholder="Paste published CSV link here">
+    </div>
+    <div class="filter">
+      <label for="refreshInterval">Auto-refresh</label>
+      <select id="refreshInterval">
+        <option value="0">Off</option>
+        <option value="30000">Every 30 sec</option>
+        <option value="60000" selected>Every 1 min</option>
+        <option value="300000">Every 5 min</option>
+      </select>
+    </div>
+    <button class="reset-btn" id="connectBtn" style="margin-left:0;">Connect</button>
+    <span id="liveStatus" class="livestatus"></span>
+  </div>
+
+  <div id="empty">
+    <h2>Drop in a customer churn CSV to light up the dashboard</h2>
+    <p>Expects columns like State, International plan, Voice mail plan, Total day/eve/night/intl minutes &amp; charge, Customer service calls, Churn.</p>
+    <p style="margin-top:14px; font-size:12px;">To connect a Google Sheet: File → Share → Publish to web → choose the sheet tab → CSV → copy the link into the box above and hit Connect.</p>
+  </div>
+
+  <div id="dashboard">
+    <div class="filters">
+      <div class="filter">
+        <label for="f-state">State</label>
+        <select id="f-state"><option value="all">All states</option></select>
+      </div>
+      <div class="filter">
+        <label for="f-intl">International plan</label>
+        <select id="f-intl">
+          <option value="all">All</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </div>
+      <div class="filter">
+        <label for="f-vmail">Voice mail plan</label>
+        <select id="f-vmail">
+          <option value="all">All</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </div>
+      <div class="filter">
+        <label for="f-area">Area code</label>
+        <select id="f-area"><option value="all">All area codes</option></select>
+      </div>
+      <div class="filter wide">
+        <label for="f-calls">Min. customer service calls: <span class="rangeval" id="f-calls-val">0+</span></label>
+        <input type="range" id="f-calls" min="0" max="9" step="1" value="0">
+      </div>
+      <button class="reset-btn" id="resetBtn">Reset filters</button>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi">
+        <div class="label">Customers in view</div>
+        <div class="value" id="kpi-total">0</div>
+        <div class="sub" id="kpi-total-sub">&nbsp;</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Churn rate</div>
+        <div class="value danger" id="kpi-churn">0%</div>
+        <div class="sub" id="kpi-churn-sub">&nbsp;</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Avg. customer service calls</div>
+        <div class="value" id="kpi-cscalls">0.0</div>
+        <div class="sub">churned vs retained shown below</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Avg. revenue / customer</div>
+        <div class="value" id="kpi-revenue">$0.00</div>
+        <div class="sub">day + eve + night + intl charge</div>
+      </div>
+      <div class="kpi">
+        <div class="label">High-risk customers</div>
+        <div class="value" id="kpi-risk">0%</div>
+        <div class="sub">3+ service calls</div>
+      </div>
+    </div>
+
+    <div class="chart-grid">
+      <div class="chart-card">
+        <h3>Churned vs retained</h3>
+        <div class="canvas-wrap"><canvas id="chartChurn" role="img" aria-label="Doughnut chart of churned vs retained customer counts"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Churn rate by customer service calls</h3>
+        <div class="canvas-wrap"><canvas id="chartCalls" role="img" aria-label="Bar chart of churn rate grouped by number of customer service calls"></canvas></div>
+        <p class="note">Watch for the jump around 4+ calls — a classic churn early-warning signal.</p>
+      </div>
+      <div class="chart-card">
+        <h3>Churn rate: international plan</h3>
+        <div class="canvas-wrap"><canvas id="chartIntl" role="img" aria-label="Bar chart comparing churn rate for customers with and without an international plan"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Top 10 states by churn rate</h3>
+        <div class="canvas-wrap"><canvas id="chartState" role="img" aria-label="Horizontal bar chart of the ten states with the highest churn rate"></canvas></div>
+        <p class="note">States with fewer than 5 customers in view are excluded to avoid noisy rates.</p>
+      </div>
+      <div class="chart-card full">
+        <h3>Average usage charge: churned vs retained</h3>
+        <div class="canvas-wrap tall"><canvas id="chartCharge" role="img" aria-label="Grouped bar chart comparing average day, evening, night, and international charge for churned versus retained customers"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let rawData = [];
+let charts = {};
+const gray = '#8B93A1';
+const grid = '#E3E1DA';
+const teal = '#0F8B8D';
+const danger = '#D64545';
+const amber = '#E8A33D';
+
+function norm(h){ return h.trim().replace(/:$/,'').trim().toLowerCase(); }
+
+function findCol(headers, target){
+  return headers.find(h => norm(h) === target);
+}
+
+let COLS = {};
+
+function isYes(v){
+  if(v === undefined || v === null) return false;
+  const s = String(v).trim().toLowerCase();
+  return s === 'yes' || s === 'true' || s === '1';
+}
+function isChurn(v){
+  if(v === undefined || v === null) return false;
+  const s = String(v).trim().toLowerCase().replace(/\.$/,'');
+  return s === 'true' || s === 'yes' || s === '1';
+}
+function num(v){ const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+
+const dropZone = document.getElementById('dropZone');
+const csvInput = document.getElementById('csvInput');
+
+csvInput.addEventListener('change', e => { if(e.target.files[0]) loadFile(e.target.files[0]); });
+['dragover','dragenter'].forEach(evt => dropZone.addEventListener(evt, e => { e.preventDefault(); dropZone.classList.add('dragover'); }));
+['dragleave','drop'].forEach(evt => dropZone.addEventListener(evt, e => { e.preventDefault(); dropZone.classList.remove('dragover'); }));
+dropZone.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if(f) loadFile(f); });
+
+function processParsed(data, headers){
+  rawData = data;
+  COLS = {
+    state: findCol(headers, 'state'),
+    area: findCol(headers, 'area code'),
+    intl: findCol(headers, 'international plan'),
+    vmail: findCol(headers, 'voice mail plan'),
+    dayCharge: findCol(headers, 'total day charge'),
+    eveCharge: findCol(headers, 'total eve charge'),
+    nightCharge: findCol(headers, 'total night charge'),
+    intlCharge: findCol(headers, 'total intl charge'),
+    cscalls: findCol(headers, 'customer service calls'),
+    churn: findCol(headers, 'churn')
+  };
+  populateFilterOptions();
+  document.getElementById('empty').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  update();
+}
+
+function loadFile(file){
+  document.getElementById('fileName').textContent = file.name;
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    complete: res => processParsed(res.data, res.meta.fields)
+  });
+}
+
+// --- Live source (Google Sheet / hosted CSV URL) ---
+let refreshTimer = null;
+
+function setStatus(msg, cls){
+  const el = document.getElementById('liveStatus');
+  el.textContent = msg;
+  el.className = 'livestatus' + (cls ? ' ' + cls : '');
+}
+
+function toCsvExportUrl(url){
+  // If it's a normal Google Sheets edit link, convert it to a CSV export link.
+  const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if(m && !/output=csv|\/pub/.test(url)){
+    const gidMatch = url.match(/gid=([0-9]+)/);
+    const gid = gidMatch ? gidMatch[1] : '0';
+    return `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv&gid=${gid}`;
+  }
+  return url;
+}
+
+function fetchLiveData(showSpinner){
+  const raw = document.getElementById('sheetUrl').value.trim();
+  if(!raw){ setStatus('Paste a CSV or Google Sheet link first', 'err'); return; }
+  const url = toCsvExportUrl(raw);
+  if(showSpinner) setStatus('Refreshing…');
+
+  fetch(url, { cache: 'no-store' })
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(text => {
+      const res = Papa.parse(text, { header: true, skipEmptyLines: true });
+      if(!res.meta.fields || !res.meta.fields.length) throw new Error('No columns found');
+      processParsed(res.data, res.meta.fields);
+      const now = new Date();
+      setStatus('Live — updated ' + now.toLocaleTimeString(), 'ok');
+    })
+    .catch(err => {
+      setStatus('Could not fetch. Make sure the sheet is published/public.', 'err');
+      console.error(err);
+    });
+}
+
+document.getElementById('connectBtn').addEventListener('click', () => {
+  fetchLiveData(true);
+  if(refreshTimer) clearInterval(refreshTimer);
+  const ms = parseInt(document.getElementById('refreshInterval').value, 10);
+  if(ms > 0) refreshTimer = setInterval(() => fetchLiveData(false), ms);
+});
+
+document.getElementById('refreshInterval').addEventListener('change', () => {
+  if(refreshTimer) clearInterval(refreshTimer);
+  const ms = parseInt(document.getElementById('refreshInterval').value, 10);
+  if(ms > 0 && document.getElementById('sheetUrl').value.trim()){
+    refreshTimer = setInterval(() => fetchLiveData(false), ms);
+  }
+});
+
+function populateFilterOptions(){
+  const stateSel = document.getElementById('f-state');
+  const areaSel = document.getElementById('f-area');
+  stateSel.innerHTML = '<option value="all">All states</option>';
+  areaSel.innerHTML = '<option value="all">All area codes</option>';
+  if(COLS.state){
+    [...new Set(rawData.map(r => r[COLS.state]).filter(Boolean))].sort().forEach(s => {
+      stateSel.insertAdjacentHTML('beforeend', `<option value="${s}">${s}</option>`);
+    });
+  }
+  if(COLS.area){
+    [...new Set(rawData.map(r => r[COLS.area]).filter(Boolean))].sort().forEach(a => {
+      areaSel.insertAdjacentHTML('beforeend', `<option value="${a}">${a}</option>`);
+    });
+  }
+}
+
+['f-state','f-intl','f-vmail','f-area'].forEach(id => document.getElementById(id).addEventListener('change', update));
+document.getElementById('f-calls').addEventListener('input', () => {
+  document.getElementById('f-calls-val').textContent = document.getElementById('f-calls').value + '+';
+  update();
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  document.getElementById('f-state').value = 'all';
+  document.getElementById('f-intl').value = 'all';
+  document.getElementById('f-vmail').value = 'all';
+  document.getElementById('f-area').value = 'all';
+  document.getElementById('f-calls').value = 0;
+  document.getElementById('f-calls-val').textContent = '0+';
+  update();
+});
+
+function getFiltered(){
+  const state = document.getElementById('f-state').value;
+  const intl = document.getElementById('f-intl').value;
+  const vmail = document.getElementById('f-vmail').value;
+  const area = document.getElementById('f-area').value;
+  const minCalls = parseInt(document.getElementById('f-calls').value, 10);
+
+  return rawData.filter(r => {
+    if(state !== 'all' && COLS.state && r[COLS.state] !== state) return false;
+    if(area !== 'all' && COLS.area && String(r[COLS.area]) !== area) return false;
+    if(intl !== 'all' && COLS.intl && isYes(r[COLS.intl]) !== (intl === 'yes')) return false;
+    if(vmail !== 'all' && COLS.vmail && isYes(r[COLS.vmail]) !== (vmail === 'yes')) return false;
+    if(COLS.cscalls && num(r[COLS.cscalls]) < minCalls) return false;
+    return true;
+  });
+}
+
+function fmtMoney(v){ return '$' + v.toFixed(2); }
+function fmtPct(v){ return (v*100).toFixed(1) + '%'; }
+
+function update(){
+  const data = getFiltered();
+  const total = data.length;
+  const churned = COLS.churn ? data.filter(r => isChurn(r[COLS.churn])) : [];
+  const retained = COLS.churn ? data.filter(r => !isChurn(r[COLS.churn])) : data;
+  const churnRate = total ? churned.length / total : 0;
+
+  const avgCalls = total ? data.reduce((s,r) => s + num(r[COLS.cscalls]), 0) / total : 0;
+  const revenueOf = r => num(r[COLS.dayCharge]) + num(r[COLS.eveCharge]) + num(r[COLS.nightCharge]) + num(r[COLS.intlCharge]);
+  const avgRevenue = total ? data.reduce((s,r) => s + revenueOf(r), 0) / total : 0;
+  const highRisk = total ? data.filter(r => num(r[COLS.cscalls]) >= 3).length / total : 0;
+
+  document.getElementById('kpi-total').textContent = total.toLocaleString();
+  document.getElementById('kpi-total-sub').textContent = `${churned.length.toLocaleString()} churned / ${retained.length.toLocaleString()} retained`;
+  document.getElementById('kpi-churn').textContent = fmtPct(churnRate);
+  document.getElementById('kpi-churn-sub').textContent = total ? `${churned.length} of ${total} customers` : ' ';
+  document.getElementById('kpi-cscalls').textContent = avgCalls.toFixed(1);
+  document.getElementById('kpi-revenue').textContent = fmtMoney(avgRevenue);
+  document.getElementById('kpi-risk').textContent = fmtPct(highRisk);
+
+  drawChurnDonut(churned.length, retained.length);
+  drawCallsChart(data);
+  drawIntlChart(data);
+  drawStateChart(data);
+  drawChargeChart(churned, retained);
+}
+
+function upsertChart(key, ctx, config){
+  if(charts[key]){
+    charts[key].data = config.data;
+    charts[key].options = config.options;
+    charts[key].update();
+  } else {
+    charts[key] = new Chart(ctx, config);
+  }
+}
+
+function drawChurnDonut(churnedN, retainedN){
+  upsertChart('churn', document.getElementById('chartChurn'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Retained','Churned'],
+      datasets: [{ data: [retainedN, churnedN], backgroundColor: [teal, danger], borderColor: '#fff', borderWidth: 2 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { color: gray, font: { size: 11 }, boxWidth: 10 } } }
+    }
+  });
+}
+
+function drawCallsChart(data){
+  const buckets = {};
+  data.forEach(r => {
+    const c = Math.min(num(r[COLS.cscalls]), 6);
+    const key = c >= 6 ? '6+' : String(c);
+    if(!buckets[key]) buckets[key] = { total: 0, churn: 0 };
+    buckets[key].total++;
+    if(COLS.churn && isChurn(r[COLS.churn])) buckets[key].churn++;
+  });
+  const order = ['0','1','2','3','4','5','6+'];
+  const labels = order.filter(k => buckets[k]);
+  const rates = labels.map(k => buckets[k].total ? buckets[k].churn / buckets[k].total : 0);
+
+  upsertChart('calls', document.getElementById('chartCalls'), {
+    type: 'bar',
+    data: { labels, datasets: [{ data: rates.map(r => +(r*100).toFixed(1)), backgroundColor: amber, borderRadius: 4, maxBarThickness: 32 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.y + '% churn' } } },
+      scales: {
+        y: { ticks: { color: gray, callback: v => v + '%' }, grid: { color: grid } },
+        x: { title: { display: true, text: 'Service calls', color: gray, font: { size: 11 } }, ticks: { color: gray }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function drawIntlChart(data){
+  const withPlan = data.filter(r => isYes(r[COLS.intl]));
+  const withoutPlan = data.filter(r => !isYes(r[COLS.intl]));
+  const rate = arr => arr.length ? (arr.filter(r => COLS.churn && isChurn(r[COLS.churn])).length / arr.length) * 100 : 0;
+
+  upsertChart('intl', document.getElementById('chartIntl'), {
+    type: 'bar',
+    data: {
+      labels: ['With intl plan','Without intl plan'],
+      datasets: [{ data: [+rate(withPlan).toFixed(1), +rate(withoutPlan).toFixed(1)], backgroundColor: [danger, teal], borderRadius: 4, maxBarThickness: 60 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.y + '% churn' } } },
+      scales: {
+        y: { ticks: { color: gray, callback: v => v + '%' }, grid: { color: grid } },
+        x: { ticks: { color: gray }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function drawStateChart(data){
+  if(!COLS.state){ return; }
+  const buckets = {};
+  data.forEach(r => {
+    const s = r[COLS.state];
+    if(!s) return;
+    if(!buckets[s]) buckets[s] = { total: 0, churn: 0 };
+    buckets[s].total++;
+    if(COLS.churn && isChurn(r[COLS.churn])) buckets[s].churn++;
+  });
+  const rows = Object.entries(buckets)
+    .filter(([,v]) => v.total >= 5)
+    .map(([s,v]) => ({ state: s, rate: v.churn / v.total }))
+    .sort((a,b) => b.rate - a.rate)
+    .slice(0, 10)
+    .reverse();
+
+  upsertChart('state', document.getElementById('chartState'), {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.state),
+      datasets: [{ data: rows.map(r => +(r.rate*100).toFixed(1)), backgroundColor: teal, borderRadius: 4, maxBarThickness: 18 }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.x + '% churn' } } },
+      scales: {
+        x: { ticks: { color: gray, callback: v => v + '%' }, grid: { color: grid } },
+        y: { ticks: { color: gray }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function drawChargeChart(churned, retained){
+  const avg = (arr, col) => arr.length ? arr.reduce((s,r) => s + num(r[col]), 0) / arr.length : 0;
+  const cats = ['Day','Evening','Night','Intl'];
+  const cols = [COLS.dayCharge, COLS.eveCharge, COLS.nightCharge, COLS.intlCharge];
+  const churnedVals = cols.map(c => +avg(churned, c).toFixed(2));
+  const retainedVals = cols.map(c => +avg(retained, c).toFixed(2));
+
+  upsertChart('charge', document.getElementById('chartCharge'), {
+    type: 'bar',
+    data: {
+      labels: cats,
+      datasets: [
+        { label: 'Retained', data: retainedVals, backgroundColor: teal, borderRadius: 4, maxBarThickness: 40 },
+        { label: 'Churned', data: churnedVals, backgroundColor: danger, borderRadius: 4, maxBarThickness: 40 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => c.dataset.label + ': $' + c.parsed.y.toFixed(2) } }
+      },
+      scales: {
+        y: { ticks: { color: gray, callback: v => '$' + v }, grid: { color: grid } },
+        x: { ticks: { color: gray }, grid: { display: false } }
+      }
+    }
+  });
+
+  const wrap = document.getElementById('chartCharge').closest('.chart-card');
+  let legend = wrap.querySelector('.legend-custom');
+  if(!legend){
+    legend = document.createElement('div');
+    legend.className = 'legend-custom';
+    legend.style.cssText = 'display:flex;gap:16px;font-size:12px;color:var(--ink-soft);margin-bottom:8px;';
+    legend.innerHTML = `<span style="display:flex;align-items:center;gap:4px;"><span style="width:10px;height:10px;border-radius:2px;background:${teal};display:inline-block;"></span>Retained</span><span style="display:flex;align-items:center;gap:4px;"><span style="width:10px;height:10px;border-radius:2px;background:${danger};display:inline-block;"></span>Churned</span>`;
+    wrap.insertBefore(legend, wrap.querySelector('.canvas-wrap'));
+  }
+}
+</script>
+</body>
+</html>
